@@ -3,6 +3,16 @@
 Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [0.1.7] - 2026-12-02
+
+### Sécurité
+- La racine de StackR (par défaut `C:\StackR`) est créée avec des droits restreints : seuls l'utilisateur courant, les administrateurs et le compte Système peuvent y écrire. Sur un poste partagé, un autre compte ne peut plus remplacer un composant (`php.exe`, `httpd.exe`) que l'utilisateur lancerait ensuite.
+
+### Corrigé
+- Désinstallation complète : le désinstalleur retire désormais la CA locale du magasin de l'utilisateur, les dossiers de StackR du PATH, le démarrage avec Windows et le bloc du fichier hosts (nouvelle commande `stackr cleanup`, appelée automatiquement).
+- `http://localhost` (et toute adresse sans site correspondant) sert de nouveau la racine `www` au lieu du premier site `.test` : StackR génère un hôte Apache par défaut.
+- `build.ps1 -WithPackages` : le chemin de `tools\fetch-packages.ps1`, cassé par un caractère de saut de page, est corrigé (les releases GitHub, qui appellent le script directement, n'étaient pas affectées).
+
 ## [0.1.6] - 2026-11-27
 
 ### Corrigé
