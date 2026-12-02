@@ -23,10 +23,33 @@ public static class VhostBuilder
                 $"Le dossier « {site.DocumentRoot} » contient un caractère générique Apache ([ ] * ?).", nameof(site));
         }
 
+        return Render(site.Name.Host, site.DocumentRoot, s, certPath, keyPath);
+    }
+
+    /// <summary>
+    /// Vhost de l'hôte par défaut (<c>localhost</c> et toute requête sans site correspondant) servant la racine
+    /// <c>www</c>. Sans lui, Apache servirait <c>http://localhost</c> avec le premier site <c>.test</c> défini.
+    /// Écrit dans un fichier trié en tête (ex. <c>00-localhost.conf</c>) pour être le vhost par défaut d'Apache.
+    /// </summary>
+    public static string BuildDefault(StackRSettings s, string wwwDocumentRoot, string? certPath, string? keyPath)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentException.ThrowIfNullOrEmpty(wwwDocumentRoot);
+        if (SiteScanner.HasGlobCharacters(wwwDocumentRoot))
+        {
+            throw new ArgumentException(
+                $"Le dossier « {wwwDocumentRoot} » contient un caractère générique Apache ([ ] * ?).", nameof(wwwDocumentRoot));
+        }
+
+        return Render("localhost", wwwDocumentRoot, s, certPath, keyPath);
+    }
+
+    private static string Render(string serverName, string documentRoot, StackRSettings s, string? certPath, string? keyPath)
+    {
         var values = new Dictionary<string, string>
         {
-            ["ServerName"] = site.Name.Host,
-            ["DocumentRoot"] = TemplateRenderer.ConfPath(site.DocumentRoot),
+            ["ServerName"] = serverName,
+            ["DocumentRoot"] = TemplateRenderer.ConfPath(documentRoot),
             ["HttpPort"] = s.HttpPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["HttpsPort"] = s.HttpsPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["CertFile"] = certPath is null ? "" : TemplateRenderer.ConfPath(certPath),

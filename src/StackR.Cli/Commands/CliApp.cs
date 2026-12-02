@@ -60,6 +60,7 @@ internal static class CliApp
         SiteCommands.Hosts(ctx),
         SecurityCommands.Database(ctx),
         SecurityCommands.CertificateAuthority(ctx),
+        MaintenanceCommands.Cleanup(ctx),
     };
 
     /// <summary>Toute erreur devient un message français et le code 1 (jamais de trace de pile).</summary>

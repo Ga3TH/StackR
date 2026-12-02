@@ -41,7 +41,7 @@ Write-Host "Publie dans $out" -ForegroundColor Green
 
 if ($WithPackages) {
     Invoke-Step 'Paquets embarques (hors ligne)' {
-        & (Join-Path $root 'toolsetch-packages.ps1') -OutDir (Join-Path $out 'packages')
+        & (Join-Path $root 'tools\fetch-packages.ps1') -OutDir (Join-Path $out 'packages')
     }
 }
 

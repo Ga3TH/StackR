@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using StackR.Core.Config;
+using StackR.Core.Hosts;
 using StackR.Core.Manifests;
 using StackR.Core.Services;
 using StackR.Core.Settings;
@@ -78,7 +79,7 @@ public sealed class StackREngineTests : IDisposable
 
         await engine.ApplyConfigurationAsync();
 
-        Assert.Equal(["alpha.conf", "beta-site.conf", "notes.txt"], Directory.GetFiles(SitesDir).Select(f => Path.GetFileName(f)!).Order().ToArray());
+        Assert.Equal(["00-localhost.conf", "alpha.conf", "beta-site.conf", "notes.txt"], Directory.GetFiles(SitesDir).Select(f => Path.GetFileName(f)!).Order().ToArray());
         var alpha = File.ReadAllText(Path.Combine(SitesDir, "alpha.conf"));
         Assert.Contains("ServerName alpha.test", alpha);
         Assert.Contains("SSLEngine on", alpha);
@@ -86,6 +87,36 @@ public sealed class StackREngineTests : IDisposable
         Assert.Contains($"SSLCertificateFile \"{TemplateRenderer.ConfPath(cert)}\"", alpha);
         Assert.True(File.Exists(cert));
         Assert.Contains("ServerName beta-site.test", File.ReadAllText(Path.Combine(SitesDir, "beta-site.conf")));
+
+        // Hôte par défaut (trié en tête) : http://localhost et toute requête sans site servent la racine www.
+        var localhost = File.ReadAllText(Path.Combine(SitesDir, "00-localhost.conf"));
+        Assert.Contains("ServerName localhost", localhost);
+        Assert.Contains($"DocumentRoot \"{TemplateRenderer.ConfPath(_env.Settings.EffectiveWww(_env.Paths))}\"", localhost);
+        Assert.Contains("SSLEngine on", localhost);
+        Assert.True(File.Exists(Path.Combine(_env.Paths.Ssl, "sites", "localhost.crt")));
+    }
+
+    [Fact]
+    public async Task CleanupSystemIntegration_RemovesPathRunAndHosts()
+    {
+        _env.Elevated = true;   // écrit directement le bloc hosts (pas de relance élevée simulée)
+        using var engine = _env.CreateEngine();
+        Directory.CreateDirectory(_env.Paths.Shims);
+        engine.Shell.EnsureOnUserPath();
+        engine.Shell.SetStartWithWindows(true, @"C:\x\StackR.App.exe");
+        HostsFile.Write(["alpha.test"], _env.HostsPath);
+
+        Assert.Contains(_env.Paths.Shims, _env.ReadUserPath()!);
+        Assert.Contains("alpha.test", File.ReadAllText(_env.HostsPath));
+
+        var result = await engine.CleanupSystemIntegrationAsync();
+
+        Assert.Equal(0, result.CertificatesRemoved);   // ManageCertificateStore = false : magasin réel jamais touché
+        Assert.True(result.HostsCleared);
+        Assert.DoesNotContain("alpha.test", File.ReadAllText(_env.HostsPath));
+        Assert.DoesNotContain(_env.Paths.Shims, _env.ReadUserPath() ?? string.Empty);
+        using var run = _env.RegistryRoot.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        Assert.Null(run?.GetValue("StackR"));
     }
 
     [Fact]

@@ -231,14 +231,64 @@ public sealed class LocalCertificateAuthority(StackRPaths paths, SecretStore sec
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(current);
-        if (candidate.RawDataMemory.Span.SequenceEqual(current.RawDataMemory.Span))
-        {
-            return false;
-        }
+        return !candidate.RawDataMemory.Span.SequenceEqual(current.RawDataMemory.Span) && IsStackRRoot(candidate);
+    }
 
+    /// <summary>
+    /// Racine StackR : auto-émise, nom « StackR Local CA (&lt;cette machine&gt;) », contraintes de nom critiques.
+    /// Ces critères excluent toute autorité étrangère : seule une racine générée par StackR correspond.
+    /// </summary>
+    internal static bool IsStackRRoot(X509Certificate2 candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
         return candidate.SubjectName.RawData.AsSpan().SequenceEqual(candidate.IssuerName.RawData)
             && candidate.GetNameInfo(X509NameType.SimpleName, forIssuer: false).Equals(CurrentCommonName, StringComparison.Ordinal)
             && candidate.Extensions[NameConstraintsOid] is { Critical: true };
+    }
+
+    /// <summary>
+    /// Retire du magasin racine de l'utilisateur toutes les CA de StackR (actuelle comprise) : utilisé à la
+    /// désinstallation. Windows peut demander une confirmation par certificat ; un refus est ignoré.
+    /// </summary>
+    /// <returns>Nombre de certificats retirés.</returns>
+    public static int Untrust()
+    {
+        using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+        var all = store.Certificates;
+        try
+        {
+            var ours = all.Where(IsStackRRoot).ToList();
+            if (ours.Count == 0)
+            {
+                return 0;
+            }
+
+            store.Close();
+            store.Open(OpenFlags.ReadWrite);
+            var removed = 0;
+            foreach (var cert in ours)
+            {
+                try
+                {
+                    store.Remove(cert);
+                    removed++;
+                }
+                catch (CryptographicException)
+                {
+                    // Suppression refusée par l'utilisateur : le certificat reste.
+                }
+            }
+
+            return removed;
+        }
+        finally
+        {
+            foreach (var cert in all)
+            {
+                cert.Dispose();
+            }
+        }
     }
 
     /// <summary>Charge la CA (certificat + clé privée), en la régénérant si elle est absente, invalide ou incohérente.</summary>

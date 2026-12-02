@@ -1,3 +1,4 @@
+using StackR.Core.Config;
 using StackR.Core.Settings;
 using StackR.Core.Sites;
 
@@ -5,6 +6,27 @@ namespace StackR.Core.Tests.Sites;
 
 public class VhostBuilderTests
 {
+    [Fact]
+    public void BuildDefault_ServesLocalhostFromWww_HttpOnlyWithoutCert()
+    {
+        var conf = VhostBuilder.BuildDefault(new StackRSettings(), @"C:\StackR\www", null, null);
+
+        Assert.Contains("<VirtualHost 127.0.0.1:80>", conf);
+        Assert.Contains("ServerName localhost", conf);
+        Assert.Contains($"DocumentRoot \"{TemplateRenderer.ConfPath(@"C:\StackR\www")}\"", conf);
+        Assert.DoesNotContain("SSLEngine", conf);
+    }
+
+    [Fact]
+    public void BuildDefault_WithCert_AddsHttpsVhostForLocalhost()
+    {
+        var conf = VhostBuilder.BuildDefault(new StackRSettings(), @"C:\StackR\www", @"C:\s\localhost.crt", @"C:\s\localhost.key");
+
+        Assert.Contains("<VirtualHost 127.0.0.1:443>", conf);
+        Assert.Contains("ServerName localhost", conf);
+        Assert.Contains("SSLEngine on", conf);
+    }
+
     private static Site MakeSite()
     {
         SiteName.TryFromFolder("Mon App", out var name);

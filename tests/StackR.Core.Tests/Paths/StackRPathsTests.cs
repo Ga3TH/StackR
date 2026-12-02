@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using StackR.Core.Paths;
 
 namespace StackR.Core.Tests.Paths;
@@ -47,5 +49,30 @@ public class StackRPathsTests
         Assert.True(Directory.Exists(paths.Www));
         Assert.True(Directory.Exists(paths.Logs));
         Assert.True(Directory.Exists(paths.Tmp));
+    }
+
+    [Fact]
+    public void EnsureCreated_HardensRootAcl_OwnerAndAdminsOnly()
+    {
+        using var temp = new TempDirectory();
+        var root = System.IO.Path.Combine(temp.Path, "StackR");
+        new StackRPaths(root).EnsureCreated();
+
+        var security = new DirectoryInfo(root).GetAccessControl();
+        Assert.True(security.AreAccessRulesProtected); // héritage coupé
+
+        var rules = security.GetAccessRules(true, false, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .ToList();
+
+        using var me = WindowsIdentity.GetCurrent();
+        Assert.Contains(rules, r =>
+            r.IdentityReference.Equals(me.User) && r.FileSystemRights.HasFlag(FileSystemRights.FullControl));
+
+        // Aucun droit laissé à « Utilisateurs » ni « Utilisateurs authentifiés » (poste partagé).
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var authenticated = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+        Assert.DoesNotContain(rules, r =>
+            r.IdentityReference.Equals(users) || r.IdentityReference.Equals(authenticated));
     }
 }

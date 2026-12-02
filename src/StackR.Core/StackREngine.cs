@@ -404,6 +404,52 @@ public sealed class StackREngine : IDisposable
         Ca.Trust();
     }
 
+    /// <summary>
+    /// Désintègre StackR du système (désinstallation) : retire la CA locale du magasin de l'utilisateur,
+    /// les dossiers de StackR du PATH utilisateur, l'entrée « démarrer avec Windows », et vide le bloc
+    /// StackR du fichier hosts (relance élevée via UAC si nécessaire). Ne touche ni aux composants
+    /// installés ni aux données de la racine (www, bases) : ce sont les fichiers de l'utilisateur.
+    /// </summary>
+    public async Task<SystemCleanupResult> CleanupSystemIntegrationAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var warnings = new List<string>();
+
+        var certificatesRemoved = 0;
+        if (_options.ManageCertificateStore)
+        {
+            try
+            {
+                certificatesRemoved = LocalCertificateAuthority.Untrust();
+            }
+            catch (CryptographicException ex)
+            {
+                warnings.Add($"CA locale non retirée du magasin de l'utilisateur : {ex.Message}");
+            }
+        }
+
+        try
+        {
+            Shell.RemoveFromUserPath();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            warnings.Add($"PATH utilisateur non nettoyé : {ex.Message}");
+        }
+
+        try
+        {
+            Shell.SetStartWithWindows(false, Environment.ProcessPath ?? string.Empty);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            warnings.Add($"Démarrage avec Windows non retiré : {ex.Message}");
+        }
+
+        var (hostsCleared, _) = await SyncHostsAsync([], warnings).ConfigureAwait(false);
+        return new SystemCleanupResult(certificatesRemoved, hostsCleared, warnings);
+    }
+
     /// <summary>Relit <c>state.json</c> une seule fois pour reprendre les services lancés par un autre processus StackR.</summary>
     public void EnsureReconciled()
     {
@@ -849,6 +895,30 @@ public sealed class StackREngine : IDisposable
 
         var https = settings.HttpsEnabled && sites.Count > 0 && EnsureCa(warnings);
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Hôte par défaut : « localhost » et toute requête sans site correspondant servent la racine www.
+        // Fichier trié en tête (00-) pour être le premier vhost défini = vhost par défaut d'Apache.
+        string? defaultCert = null;
+        string? defaultKey = null;
+        if (https)
+        {
+            try
+            {
+                (defaultCert, defaultKey) = Ca.IssueSiteCertificate("localhost");
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or TimeoutException)
+            {
+                warnings.Add($"Certificat HTTPS de localhost non émis ({ex.Message}) : http://localhost reste accessible.");
+            }
+        }
+
+        const string defaultFile = "00-localhost.conf";
+        AtomicFile.WriteAllText(
+            Path.Combine(sitesDir, defaultFile),
+            VhostBuilder.BuildDefault(settings, settings.EffectiveWww(Paths), defaultCert, defaultKey),
+            Utf8NoBom);
+        written.Add(defaultFile);
+
         foreach (var site in sites)
         {
             string? cert = null;

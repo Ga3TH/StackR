@@ -47,6 +47,13 @@ Source: "..\publish\StackR\packages\*"; DestDir: "{app}\packages"; Flags: ignore
 Name: "{autoprograms}\StackR"; Filename: "{app}\StackR.App.exe"
 Name: "{autodesktop}\StackR"; Filename: "{app}\StackR.App.exe"; Tasks: desktopicon
 
+[UninstallRun]
+; Avant la suppression des fichiers : retire l'intégration système laissée par StackR (CA locale du
+; magasin de l'utilisateur, dossiers du PATH utilisateur, démarrage avec Windows, bloc du fichier hosts).
+; Le fichier hosts exige les droits administrateur : stackr.exe demande l'élévation (UAC) au besoin.
+; N'efface pas les composants ni les données (www, bases) : ils restent sous la racine choisie.
+Filename: "{app}\stackr.exe"; Parameters: "cleanup"; Flags: runhidden; RunOnceId: "StackRCleanup"
+
 [Run]
 Filename: "{app}\StackR.App.exe"; Description: "{cm:LaunchProgram,StackR}"; Flags: nowait postinstall skipifsilent
 ; Mise à jour depuis l'application (installation silencieuse /SILENT) : la case « Lancer » n'existe pas
